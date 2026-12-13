@@ -22,15 +22,12 @@ MONGO_URI = os.getenv("MONGO_URI", "")
 PORT = int(os.getenv("PORT", 8080))
 
 if not BOT_TOKEN:
-    raise ValueError("BOT_TOKEN tapılmadı! Render Environment Variables bölməsinə əlavə edin.")
+    raise ValueError("BOT_TOKEN tapılmadı!")
 
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode="HTML")
 BOT_USERNAME = bot.get_me().username
 
-# Çoxaxınlılıq (Thread Safety) üçün kilid
 game_lock = threading.RLock()
-
-# Aktiv oyunların RAM-da saxlanması: {chat_id: game_dict}
 active_games = {}
 
 # ==========================================
@@ -73,7 +70,6 @@ if MONGO_URI:
         print(f"MongoDB bağlantı xətası: {e}", flush=True)
 
 def update_stats(user_id, full_name, chat_id, chat_title, won=False, points=0):
-    """Oyunun əsas axınını bloklamadan bazanı yeniləyir."""
     if users_col is None or groups_col is None:
         return
     try:
@@ -90,7 +86,7 @@ def update_stats(user_id, full_name, chat_id, chat_title, won=False, points=0):
             upsert=True
         )
     except Exception as e:
-        print(f"Users DB yazma xətası: {e}", flush=True)
+        print(f"Users DB xətası: {e}", flush=True)
 
     if int(chat_id) < 0:
         try:
@@ -103,13 +99,12 @@ def update_stats(user_id, full_name, chat_id, chat_title, won=False, points=0):
                 upsert=True
             )
         except Exception as e:
-            print(f"Groups DB yazma xətası: {e}", flush=True)
+            print(f"Groups DB xətası: {e}", flush=True)
 
 # ==========================================
 # 5. KÖMƏKÇİ FUNKSİYALAR (MƏTN VƏ QRAFİKA)
 # ==========================================
 def normalize_text(text: str) -> str:
-    """Azərbaycan hərflərini (ə, ı, ö, ü, ğ, ş, ç, İ/i) düzgün normallaşdırır."""
     if not text:
         return ""
     text = unicodedata.normalize("NFC", text)
@@ -118,19 +113,20 @@ def normalize_text(text: str) -> str:
     return text.strip()
 
 def get_sender_info(message):
-    """Adi istifadəçiləri və Anonim Adminləri (GroupAnonymousBot) tanıyır."""
-    if message.sender_chat and message.from_user and message.from_user.username == "GroupAnonymousBot":
+    if (
+        message.sender_chat
+        and message.from_user
+        and message.from_user.username == "GroupAnonymousBot"
+    ):
         return message.sender_chat.id, message.sender_chat.title or "Anonim Admin"
     return message.from_user.id, message.from_user.first_name
 
 def create_deck():
-    """28 ədəd klassik domino daşı yaradır və qarışdırır."""
     deck = [(i, j) for i in range(7) for j in range(i, 7)]
     random.shuffle(deck)
     return deck
 
 def draw_pips(draw, x0, y0, size, value, color=(20, 20, 20)):
-    """Domino daşının üzərinə klassik nöqtələr (pips) çəkir."""
     if value == 0:
         return
     r = max(2, size // 11)
@@ -151,13 +147,10 @@ def draw_pips(draw, x0, y0, size, value, color=(20, 20, 20)):
         draw.ellipse([x0 + px - r, y0 + py - r, x0 + px + r, y0 + py + r], fill=color)
 
 def draw_board_image(game):
-    """Premium Qızılı-Qara & Zümrüd Yaşıllığı Domino Stolu generasiya edir."""
     width, height = 840, 410
-    # Tünd antrasit/qara xarici fon
     img = Image.new("RGB", (width, height), color=(18, 20, 24))
     draw = ImageDraw.Draw(img)
 
-    # Xarici qızılı haşiyə
     draw.rounded_rectangle(
         [12, 12, width - 12, height - 12],
         radius=26,
@@ -166,7 +159,6 @@ def draw_board_image(game):
         width=3
     )
 
-    # Oyun masası (Dərin zümrüd-yaşıl məxmər tonu və qızılı çərçivə)
     draw.rounded_rectangle(
         [28, 138, width - 28, height - 24],
         radius=18,
@@ -174,18 +166,9 @@ def draw_board_image(game):
         outline=(212, 175, 55),
         width=2
     )
-    # Daxili incə dekorativ xətt
-    draw.rounded_rectangle(
-        [34, 144, width - 34, height - 30],
-        radius=14,
-        outline=(32, 92, 70),
-        width=1
-    )
 
-    # Brend nişanı (yuxarı sol künc)
     draw.text((34, 22), "DOMINOZAN", fill=(212, 175, 55))
 
-    # Oyunçuların avatar dairələri və daş sayları
     players = game["players"]
     count = len(players)
     step = width // (count + 1)
@@ -205,7 +188,6 @@ def draw_board_image(game):
         ring_width = 4 if is_turn else 2
         fill_color = avatar_colors[idx % len(avatar_colors)]
 
-        # Aktiv oyunçu üçün parıltı halqası
         if is_turn:
             draw.ellipse([cx - 30, cy - 30, cx + 30, cy + 30], outline=(241, 196, 15), width=1)
 
@@ -213,16 +195,13 @@ def draw_board_image(game):
         initial = p["name"][0].upper() if p["name"] else "?"
         draw.text((cx - 4, cy - 6), initial, fill=(255, 255, 255))
 
-        # Daş sayı nişanı (Qızılı dairə)
         draw.ellipse([cx + 11, cy + 9, cx + 31, cy + 29], fill=(212, 175, 55), outline=(18, 20, 24), width=2)
         draw.text((cx + 18, cy + 13), str(len(p["hand"])), fill=(18, 20, 24))
 
-        # Oyunçu adı
         short_name = p["name"][:11]
         name_color = (241, 196, 15) if is_turn else (210, 215, 220)
         draw.text((cx - 28, cy + 33), short_name, fill=name_color)
 
-    # Növbə və Bazar məlumat panelləri
     current_player = players[game["turn_idx"]]["name"]
     draw.rounded_rectangle([195, 120, 485, 150], radius=14, fill=(212, 175, 55), outline=(18, 20, 24), width=2)
     draw.text((225, 129), f"Novbe: {current_player[:15]}", fill=(18, 20, 24))
@@ -230,7 +209,6 @@ def draw_board_image(game):
     draw.rounded_rectangle([545, 120, 745, 150], radius=14, fill=(26, 29, 35), outline=(212, 175, 55), width=2)
     draw.text((575, 129), f"Bazar: {len(game['bazaar'])} das", fill=(241, 196, 15))
 
-    # Stoldakı daşların çəkilməsi (Fil sümüyü rəngi + real nöqtələr)
     board = game["board"]
     if not board:
         draw.text((315, 255), "Stol bosdur - ilk dasi atin!", fill=(220, 235, 225))
@@ -243,9 +221,7 @@ def draw_board_image(game):
         y = 242
 
         for left_val, right_val in visible_board:
-            # Daşın kölgəsi
             draw.rounded_rectangle([start_x + 2, y + 3, start_x + tile_w + 2, y + tile_h + 3], radius=6, fill=(10, 32, 24))
-            # Fil sümüyü gövdə
             draw.rounded_rectangle(
                 [start_x, y, start_x + tile_w, y + tile_h],
                 radius=6,
@@ -253,13 +229,12 @@ def draw_board_image(game):
                 outline=(35, 35, 35),
                 width=2
             )
-            # Orta ayırıcı xətt
             mid_x = start_x + tile_w // 2
             draw.line([mid_x, y + 4, mid_x, y + tile_h - 4], fill=(60, 60, 60), width=2)
 
-            # Sol və sağ nöqtələr
             draw_pips(draw, start_x + 1, y + 1, 34, left_val, color=(20, 20, 20))
-            draw_pips(draw, mid_x + 1, y + 1, 34, right_val, color=(180, 35, 35) if right_val == 6 else (20, 20, 20))
+            right_color = (180, 35, 35) if right_val == 6 else (20, 20, 20)
+            draw_pips(draw, mid_x + 1, y + 1, 34, right_val, color=right_color)
 
             start_x += tile_w + gap
 
@@ -270,7 +245,6 @@ def draw_board_image(game):
     return bio
 
 def get_valid_moves(hand, board):
-    """Oyunçunun əlində stola uyğun gələn daşların indeksini qaytarır."""
     if not board:
         return list(range(len(hand)))
     left_end = board[0][0]
@@ -329,15 +303,14 @@ def cmd_play(message):
         types.InlineKeyboardButton("👑 Oyunu başlat", callback_data="start_game")
     )
 
-    bot.send_message(
-        chat_id,
+    msg = (
         f"🀄️ <b>DOMİNOZAN MASASI AÇILDI</b>\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"👑 Masa sahibi: <b>{full_name}</b>\n"
         f"👥 Oyunçular: <b>1 / 4 nəfər</b>\n\n"
-        f"<i>Qoşulmaq üçün aşağıdakı düyməyə toxunun:</i>",
-        reply_markup=markup
+        f"<i>Qoşulmaq üçün aşağıdakı düyməyə toxunun:</i>"
     )
+    bot.send_message(chat_id, msg, reply_markup=markup)
 
 @bot.message_handler(commands=["dayan"])
 def cmd_stop(message):
@@ -360,14 +333,14 @@ def cmd_me(message):
         score = doc.get("score", 0)
         wins = doc.get("wins", 0)
         games = doc.get("games", 0)
-        bot.reply_to(
-            message,
+        msg = (
             f"👤 <b>{full_name}</b> — Oyunçu Kartı\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
             f"🏆 Qələbə: <b>{wins}</b>\n"
             f"🎲 Ümumi oyun: <b>{games}</b>\n"
             f"👑 Toplam xal: <b>{score}</b>"
         )
+        bot.reply_to(message, msg)
     except Exception:
         bot.reply_to(message, "⚠️ Statistika oxunarkən xəta baş verdi.")
 
@@ -388,7 +361,10 @@ def cmd_leaderboard(message):
         medals = ["🥇", "🥈", "🥉"]
         for i, u in enumerate(top_users, 1):
             prefix = medals[i - 1] if i <= 3 else f"<b>{i}.</b>"
-            lines.append(f"{prefix} <b>{u.get('full_name', 'Oyunçu')}</b> — {u.get('score', 0)} xal ({u.get('wins', 0)} qələbə)")
+            name = u.get("full_name", "Oyunçu")
+            sc = u.get("score", 0)
+            wn = u.get("wins", 0)
+            lines.append(f"{prefix} <b>{name}</b> — {sc} xal ({wn} qələbə)")
         bot.reply_to(message, "\n".join(lines))
     except Exception:
         bot.reply_to(message, "⚠️ Cədvəl yüklənmədi.")
@@ -408,7 +384,9 @@ def cmd_groups(message):
             "━━━━━━━━━━━━━━━━━━━━"
         ]
         for i, g in enumerate(top_groups, 1):
-            lines.append(f"<b>{i}.</b> <b>{g.get('title', 'Qrup')}</b> — {g.get('games_played', 0)} oyun")
+            title = g.get("title", "Qrup")
+            gp = g.get("games_played", 0)
+            lines.append(f"<b>{i}.</b> <b>{title}</b> — {gp} oyun")
         bot.reply_to(message, "\n".join(lines))
     except Exception:
         bot.reply_to(message, "⚠️ Qruplar siyahısı yüklənmədi.")
@@ -417,7 +395,6 @@ def cmd_groups(message):
 # 7. OYUN AXINI VƏ CALLBACK DÜYMƏLƏRİ
 # ==========================================
 def send_turn_prompt(chat_id):
-    """Stol şəklini və 'Seçiminizi Edin 🕹' düyməsini göndərir."""
     with game_lock:
         game = active_games.get(chat_id)
         if not game or game["status"] != "playing":
@@ -484,7 +461,10 @@ def handle_lobby_callbacks(call):
             bazaar_count = len(game["bazaar"])
 
             bot.answer_callback_query(call.id, "Oyun başladı!")
-            bot.send_message(chat_id, f"👑 Oyun başladı! Bazarda <b>{bazaar_count}</b> daş var.")
+            bot.send_message(
+                chat_id,
+                f"👑 Oyun başladı! Bazarda <b>{bazaar_count}</b> daş var."
+            )
 
     if call.data == "start_game":
         send_turn_prompt(chat_id)
@@ -521,7 +501,9 @@ def handle_inline_tiles(inline_query):
                     id="no_game",
                     title="Aktiv oyununuz tapılmadı",
                     description="Qrupda /domino yazıb oyuna qoşulun.",
-                    input_message_content=types.InputTextMessageContent("🀄️ Domino oynamaq üçün /domino yazın!")
+                    input_message_content=types.InputTextMessageContent(
+                        "🀄️ Domino oynamaq üçün /domino yazın!"
+                    )
                 )
             )
             bot.answer_inline_query(inline_query.id, results, cache_time=0)
@@ -533,9 +515,12 @@ def handle_inline_tiles(inline_query):
             can_play = (i in valid_indices)
             status_icon = "🟢" if can_play else "🔴"
             title_text = f"{status_icon} [{a} | {b}]"
-            desc_text = "Stola atmaq üçün toxunun" if can_play else ("Sizin növbəniz deyil" if not is_my_turn else "Bu daş stola uyğun gəlmir")
-
-            msg_text = f"🀄️ Daş atıldı: <b>[{a}|{b}]</b>\n#move_{user_chat_id}_{i}" if can_play else f"👀 <i>{player_obj['name']}</i> əlindəki daşlara baxır..."
+            if can_play:
+                desc_text = "Stola atmaq üçün toxunun"
+                msg_text = f"🀄️ Daş atıldı: <b>[{a}|{b}]</b>\n#move_{user_chat_id}_{i}"
+            else:
+                desc_text = "Sizin növbəniz deyil" if not is_my_turn else "Bu daş stola uyğun gəlmir"
+                msg_text = f"👀 <i>{player_obj['name']}</i> daşlarına baxır..."
 
             results.append(
                 types.InlineQueryResultArticle(
@@ -548,9 +533,149 @@ def handle_inline_tiles(inline_query):
 
         if is_my_turn and not valid_indices:
             if user_game["bazaar"]:
+                draw_msg = f"📥 <b>{player_obj['name']}</b> bazardan daş götürür...\n#draw_{user_chat_id}"
                 results.insert(0, types.InlineQueryResultArticle(
                     id=f"draw_{user_chat_id}",
                     title="📥 Bazardan daş götür",
                     description=f"Bazarda {len(user_game['bazaar'])} daş qalıb",
-                    input_message_content=types.InputTextMessageContent(
-                        f"📥 
+                    input_message_content=types.InputTextMessageContent(draw_msg, parse_mode="HTML")
+                ))
+            else:
+                pass_msg = f"⏭ <b>{player_obj['name']}</b> pas keçdi!\n#pass_{user_chat_id}"
+                results.insert(0, types.InlineQueryResultArticle(
+                    id=f"pass_{user_chat_id}",
+                    title="⏭ Pas keç (Bazar boşdur)",
+                    description="Növbəni digər oyunçuya ötür",
+                    input_message_content=types.InputTextMessageContent(pass_msg, parse_mode="HTML")
+                ))
+
+    bot.answer_inline_query(inline_query.id, results, cache_time=0, is_personal=True)
+
+# ==========================================
+# 9. QRUPDA ATILAN DAŞLARIN EMALI
+# ==========================================
+@bot.message_handler(func=lambda m: m.text and ("#move_" in m.text or "#draw_" in m.text or "#pass_" in m.text))
+@bot.message_handler(func=lambda m: m.text and ("#move_" in m.text or "#draw_" in m.text or "#pass_" in m.text))
+def process_game_move(message):
+    chat_id = message.chat.id
+    user_id, full_name = get_sender_info(message)
+    text = message.text
+    next_turn = False
+
+    with game_lock:
+        game = active_games.get(chat_id)
+        if not game or game["status"] != "playing":
+            return
+
+        current_player = game["players"][game["turn_idx"]]
+        if current_player["id"] != user_id:
+            return
+
+        if f"#draw_{chat_id}" in text:
+            if game["bazaar"]:
+                new_tile = game["bazaar"].pop()
+                current_player["hand"].append(new_tile)
+                rem = len(game["bazaar"])
+                bot.send_message(
+                    chat_id,
+                    f"📥 <b>{full_name}</b> bazardan 1 daş götürdü. (Bazar: {rem})"
+                )
+            next_turn = True
+
+        elif f"#pass_{chat_id}" in text:
+            game["pass_count"] += 1
+            if game["pass_count"] >= len(game["players"]):
+                winner = min(game["players"], key=lambda p: sum(a + b for a, b in p["hand"]))
+                del active_games[chat_id]
+                update_stats(winner["id"], winner["name"], chat_id, message.chat.title, won=True, points=15)
+                win_msg = (
+                    f"🐟 <b>OYUN BAĞLANDI (BALIQ)!</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🏆 Ən az xalla qalib: <b>{winner['name']}</b> (+15 xal)"
+                )
+                bot.send_message(chat_id, win_msg)
+                return
+
+            game["turn_idx"] = (game["turn_idx"] + 1) % len(game["players"])
+            next_turn = True
+
+        elif f"#move_{chat_id}_" in text:
+            try:
+                part = text.split(f"#move_{chat_id}_")[1].strip().split()[0]
+                tile_idx = int(part)
+            except (IndexError, ValueError):
+                return
+
+            if tile_idx < 0 or tile_idx >= len(current_player["hand"]):
+                return
+
+            tile = current_player["hand"][tile_idx]
+            board = game["board"]
+
+            placed = False
+            if not board:
+                board.append(tile)
+                placed = True
+            else:
+                left_end = board[0][0]
+                right_end = board[-1][1]
+                a, b = tile
+
+                if b == left_end:
+                    board.insert(0, (a, b))
+                    placed = True
+                elif a == left_end:
+                    board.insert(0, (b, a))
+                    placed = True
+                elif a == right_end:
+                    board.append((a, b))
+                    placed = True
+                elif b == right_end:
+                    board.append((b, a))
+                    placed = True
+
+            if not placed:
+                bot.send_message(chat_id, "⚠️ Bu daş stoldakı uclara uyğun gəlmir!")
+                return
+
+            current_player["hand"].pop(tile_idx)
+            game["pass_count"] = 0
+
+            if len(current_player["hand"]) == 0:
+                bonus = sum(x + y for p in game["players"] for x, y in p["hand"])
+                total_pts = max(10, bonus)
+                del active_games[chat_id]
+                update_stats(user_id, full_name, chat_id, message.chat.title, won=True, points=total_pts)
+                end_msg = (
+                    f"👑 <b>DOMİNO! OYUN BİTDİ!</b>\n"
+                    f"━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🏆 Qalib: <b>{full_name}</b> (+{total_pts} xal)"
+                )
+                bot.send_message(chat_id, end_msg)
+                return
+
+            game["turn_idx"] = (game["turn_idx"] + 1) % len(game["players"])
+            next_turn = True
+
+    if next_turn:
+        send_turn_prompt(chat_id)
+
+# ==========================================
+# 10. İŞƏ SALMA (POLLING + 409 QORUMASI)
+# ==========================================
+if __name__ == "__main__":
+    threading.Thread(target=run_web_server, daemon=True).start()
+
+    try:
+        bot.remove_webhook()
+    except Exception:
+        pass
+
+    print(f"@{BOT_USERNAME} (DominOzan) polling rejimində işə düşdü...", flush=True)
+
+    while True:
+        try:
+            bot.infinity_polling(timeout=30, long_polling_timeout=25, skip_pending=True)
+        except Exception as e:
+            print(f"Polling xətası (5 saniyə sonra yenidən qoşulur): {e}", flush=True)
+            time.sleep(5)
